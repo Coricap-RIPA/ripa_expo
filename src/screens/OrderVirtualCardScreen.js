@@ -20,6 +20,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { colors } from '../constants/theme';
+import { isVirtualCardType } from '../utils/cardUtils';
 import { useApi } from '../context/ApiContext';
 import * as api from '../services/api';
 import * as storage from '../services/storage';
@@ -54,7 +55,7 @@ export function OrderVirtualCardScreen({ navigation, route }) {
       const hasKyc = kycRes.success && kycRes.data?.statut === 'valide';
       setKycValid(!!hasKyc);
       const cards = cardsRes.success && cardsRes.data?.cards ? cardsRes.data.cards : [];
-      const virtual = cards.find((c) => c.type === 'virtuelle');
+      const virtual = cards.find((c) => isVirtualCardType(c.type));
       setHasVirtualCard(!!virtual);
       setVirtualCard(virtual || null);
       const accs = accRes.success && accRes.data?.accounts ? accRes.data.accounts : [];

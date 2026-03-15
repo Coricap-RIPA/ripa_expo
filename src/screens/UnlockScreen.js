@@ -23,7 +23,7 @@ import { colors } from '../constants/theme';
 import { useApi } from '../context/ApiContext';
 
 const { width } = Dimensions.get('window');
-const KEYPAD_SIZE = (width - 48 - 48) / 3 - 12; // 3 colonnes, padding 24*2, gaps
+const KEYPAD_SIZE = Math.min((width - 48 - 32) / 3 - 6, 72); // touches un peu agrandies
 
 const DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'back'];
 
@@ -111,7 +111,7 @@ export function UnlockScreen() {
               colors={['rgba(165,154,247,0.4)', 'rgba(165,154,247,0.15)']}
               style={styles.iconRing}
             >
-              <FontAwesome5 name="shield-alt" size={36} color={colors.secondary} />
+              <FontAwesome5 name="shield-alt" size={32} color={colors.secondary} />
             </LinearGradient>
           </View>
           <Text style={styles.greeting}>Bonjour, {displayName}</Text>
@@ -184,7 +184,7 @@ export function UnlockScreen() {
                 disabled={loading}
               >
                 {key === 'back' ? (
-                  <FontAwesome5 name="backspace" size={24} color="rgba(255,255,255,0.9)" />
+                  <FontAwesome5 name="backspace" size={22} color="rgba(255,255,255,0.9)" />
                 ) : (
                   <Text style={styles.keypadDigit}>{key}</Text>
                 )}
@@ -214,20 +214,20 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
-    paddingTop: 56,
-    paddingBottom: 40,
+    paddingTop: 48,
+    paddingBottom: 20,
   },
   header: {
     alignItems: 'center',
-    marginBottom: 32,
-  },
-  iconWrap: {
     marginBottom: 20,
   },
+  iconWrap: {
+    marginBottom: 12,
+  },
   iconRing: {
-    width: 88,
-    height: 88,
-    borderRadius: 44,
+    width: 72,
+    height: 72,
+    borderRadius: 36,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
@@ -235,14 +235,14 @@ const styles = StyleSheet.create({
   },
   greeting: {
     color: colors.tertiary,
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: 'bold',
     marginBottom: 6,
     textAlign: 'center',
   },
   subtitle: {
     color: 'rgba(255,255,255,0.8)',
-    fontSize: 15,
+    fontSize: 14,
     textAlign: 'center',
     paddingHorizontal: 24,
   },
@@ -250,12 +250,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 24,
-    gap: 14,
+    marginBottom: 16,
+    gap: 12,
   },
   dot: {
-    width: 14,
-    height: 14,
+    width: 13,
+    height: 13,
     borderRadius: 7,
     backgroundColor: 'rgba(255,255,255,0.25)',
     borderWidth: 2,
@@ -274,33 +274,33 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(200,80,80,0.35)',
-    marginHorizontal: 24,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 12,
-    marginBottom: 20,
+    marginHorizontal: 20,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    marginBottom: 12,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.2)',
   },
   errorIcon: {
-    marginRight: 10,
+    marginRight: 8,
   },
   errorText: {
     color: colors.tertiary,
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '600',
     flex: 1,
   },
   ctaWrap: {
     paddingHorizontal: 24,
-    marginBottom: 28,
+    marginBottom: 18,
   },
   cta: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.secondary,
-    paddingVertical: 18,
+    paddingVertical: 14,
     borderRadius: 16,
     shadowColor: colors.secondary,
     shadowOffset: { width: 0, height: 4 },
@@ -313,18 +313,18 @@ const styles = StyleSheet.create({
   },
   ctaText: {
     color: colors.tertiary,
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: 'bold',
   },
   ctaIcon: {
-    marginLeft: 12,
+    marginLeft: 10,
   },
   keypad: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'center',
     paddingHorizontal: 24,
-    gap: 12,
+    gap: 10,
     maxWidth: width,
   },
   keypadKey: {
@@ -339,15 +339,15 @@ const styles = StyleSheet.create({
   },
   keypadDigit: {
     color: colors.tertiary,
-    fontSize: 26,
+    fontSize: 24,
     fontWeight: '600',
   },
   linkWrap: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 28,
-    paddingVertical: 14,
+    marginTop: 16,
+    paddingVertical: 12,
   },
   linkIcon: {
     marginRight: 8,

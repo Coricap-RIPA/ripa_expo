@@ -1,39 +1,21 @@
 {
   "expo": {
-    "name": "mobileapp",
-    "slug": "mobileapp",
+    "name": "RIPA",
+    "slug": "ripa",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "splash": {
-      "image": "./assets/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
-    },
     "ios": {
-      "supportsTablet": true
-    },
-    "android": {
-      "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+      "supportsTablet": true,
+      "bundleIdentifier": "com.ripa.app",
+      "infoPlist": {
+        "NSContactsUsageDescription": "RIPA utilise vos contacts pour choisir un destinataire de paiement."
       }
     },
-    "web": {
-      "favicon": "./assets/favicon.png"
+    "android": {
+      "package": "com.ripa.app",
+      "permissions": ["READ_CONTACTS"]
     },
-    "plugins": [
-      "expo-secure-store",
-      "expo-asset",
-      [
-        "expo-notifications",
-        {
-          "sounds": []
-        }
-      ]
-    ]
+    "plugins": ["expo-contacts"]
   }
 }

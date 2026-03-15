@@ -2,7 +2,8 @@
  * Détail d'une carte enregistrée (PCI DSS : affichage minimal — last4, marque, expiration).
  * CTA : Faire un paiement avec cette carte. Carte virtuelle : Recharger (MM→carte), Retirer (carte→MM). Supprimer la carte avec confirmation PIN.
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   View,
   Text,
@@ -19,6 +20,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { colors } from '../constants/theme';
+import { isVirtualCardType } from '../utils/cardUtils';
 import { useApi } from '../context/ApiContext';
 import * as api from '../services/api';
 import * as storage from '../services/storage';
@@ -43,7 +45,7 @@ export function CardDetailScreen({ route, navigation }) {
   const [txSubmitting, setTxSubmitting] = useState(false);
   const [balance, setBalance] = useState(null);
 
-  const isVirtual = (type || '').toLowerCase() === 'virtual' || type === 'virtual_card';
+  const isVirtual = isVirtualCardType(type);
   const displayBrand = brand || 'Carte';
   const pinOk = pin.length === 5 && /^[0-9]+$/.test(pin);
   const amountNum = parseFloat(amount.replace(',', '.')) || 0;
@@ -64,21 +66,27 @@ export function CardDetailScreen({ route, navigation }) {
     return () => { cancelled = true; };
   }, [isVirtual, token]);
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const t = token || (await storage.getToken());
-      if (!t) return;
-      try {
-        const res = await api.getCards(t);
-        if (!cancelled && res?.data?.cards) {
-          const card = res.data.cards.find((c) => String(c.id) === String(cardId));
-          if (card && card.balance != null) setBalance(Number(card.balance));
-        }
-      } catch (_) {}
-    })();
-    return () => { cancelled = true; };
+  const fetchBalance = useCallback(async () => {
+    const t = token || (await storage.getToken());
+    if (!t || !cardId) return;
+    try {
+      const res = await api.getCards(t);
+      if (res?.data?.cards) {
+        const card = res.data.cards.find((c) => String(c.id) === String(cardId));
+        if (card && card.balance != null) setBalance(Number(card.balance));
+      }
+    } catch (_) {}
   }, [cardId, token]);
+
+  useEffect(() => {
+    fetchBalance();
+  }, [fetchBalance]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (isVirtual) fetchBalance();
+    }, [isVirtual, fetchBalance])
+  );
 
   const openTxModal = (mode) => {
     setTxMode(mode);
@@ -213,7 +221,7 @@ export function CardDetailScreen({ route, navigation }) {
             <>
               <TouchableOpacity style={styles.ctaSecondary} onPress={() => openTxModal('recharge')} activeOpacity={0.85}>
                 <FontAwesome5 name="mobile-alt" size={ICON_SIZE} color={colors.primary} style={styles.ctaIcon} />
-                <Text style={styles.ctaSecondaryText}>Recharger la carte depuis Mobile Money</Text>
+                <Text style={styles.ctaSecondaryText}>Recharger (Mobile Money)</Text>
               </TouchableOpacity>
               <TouchableOpacity style={styles.ctaSecondary} onPress={() => openTxModal('withdraw')} activeOpacity={0.85}>
                 <FontAwesome5 name="wallet" size={ICON_SIZE} color={colors.primary} style={styles.ctaIcon} />
@@ -286,7 +294,12 @@ export function CardDetailScreen({ route, navigation }) {
                 placeholder="0.00"
                 placeholderTextColor="rgba(0,0,0,0.4)"
                 value={amount}
-                onChangeText={(t) => { setAmount(t.replace(/[^0-9.,]/g, '').replace(',', '.')); setTxError(null); }}
+                onChangeText={(t) => {
+                  let v = t.replace(/,/g, '.').replace(/[^0-9.]/g, '');
+                  v = v.replace(/(\d*\.?\d*).*/, '$1');
+                  setAmount(v);
+                  setTxError(null);
+                }}
                 keyboardType="decimal-pad"
               />
               <Text style={styles.txFieldLabel}>PIN (5 chiffres)</Text>
@@ -411,58 +424,109 @@ const styles = StyleSheet.create({
   },
   deleteBtnIcon: { marginRight: 10 },
   deleteBtnText: { color: '#c62828', fontSize: 15, fontWeight: '600' },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', padding: 24 },
-  modalBox: { backgroundColor: colors.tertiary, borderRadius: 20, padding: 24 },
-  modalTitle: { color: colors.fourth, fontSize: 18, fontWeight: 'bold', marginBottom: 6, textAlign: 'center' },
-  modalSub: { color: '#6B6B6B', fontSize: 14, marginBottom: 20, textAlign: 'center' },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  modalBox: {
+    backgroundColor: colors.tertiary,
+    borderRadius: 28,
+    padding: 28,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.18,
+    shadowRadius: 24,
+    elevation: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(0,0,0,0.04)',
+  },
+  modalTitle: {
+    color: colors.fourth,
+    fontSize: 20,
+    fontWeight: '800',
+    marginBottom: 8,
+    textAlign: 'center',
+    letterSpacing: 0.3,
+  },
+  modalSub: {
+    color: '#6B6B6B',
+    fontSize: 15,
+    lineHeight: 22,
+    marginBottom: 24,
+    textAlign: 'center',
+  },
   pinInput: {
-    backgroundColor: '#F5F5F7',
-    borderRadius: 12,
-    paddingVertical: 16,
+    backgroundColor: '#F2F2F7',
+    borderRadius: 16,
+    paddingVertical: 18,
     paddingHorizontal: 16,
-    fontSize: 18,
+    fontSize: 20,
     letterSpacing: 8,
     textAlign: 'center',
-    marginBottom: 8,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(0,0,0,0.06)',
   },
   pinError: { color: '#c62828', fontSize: 13, marginBottom: 12, textAlign: 'center' },
-  modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 12, marginTop: 16 },
-  modalBtnSecondary: { paddingVertical: 12, paddingHorizontal: 20 },
+  modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 14, marginTop: 20 },
+  modalBtnSecondary: { paddingVertical: 14, paddingHorizontal: 22 },
   modalBtnSecondaryText: { color: '#6B6B6B', fontSize: 16, fontWeight: '600' },
   modalBtnPrimary: {
     backgroundColor: '#c62828',
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderRadius: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 28,
+    borderRadius: 16,
   },
   modalBtnPrimaryText: { color: colors.tertiary, fontSize: 16, fontWeight: 'bold' },
   ctaDisabled: { opacity: 0.6 },
-  txModalScroll: { flexGrow: 1, justifyContent: 'center', padding: 24 },
-  txFieldLabel: { color: '#6B6B6B', fontSize: 13, fontWeight: '600', marginBottom: 8, marginTop: 12 },
+  txModalScroll: { flexGrow: 1, justifyContent: 'center', padding: 20 },
+  txFieldLabel: {
+    color: colors.fourth,
+    fontSize: 14,
+    fontWeight: '700',
+    marginBottom: 10,
+    marginTop: 16,
+    letterSpacing: 0.2,
+  },
   txAccountItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    backgroundColor: '#F5F5F7',
-    borderRadius: 12,
-    marginBottom: 8,
+    paddingVertical: 16,
+    paddingHorizontal: 18,
+    backgroundColor: '#F2F2F7',
+    borderRadius: 18,
+    marginBottom: 10,
+    borderWidth: 2,
+    borderColor: 'transparent',
   },
-  txAccountItemSelected: { backgroundColor: 'rgba(165,154,247,0.2)', borderWidth: 2, borderColor: colors.primary },
-  txAccountText: { flex: 1, color: colors.fourth, fontSize: 15, fontWeight: '600' },
+  txAccountItemSelected: {
+    backgroundColor: 'rgba(165,154,247,0.14)',
+    borderWidth: 2,
+    borderColor: colors.primary,
+  },
+  txAccountText: { flex: 1, color: colors.fourth, fontSize: 16, fontWeight: '600' },
   amountInput: {
-    backgroundColor: '#F5F5F7',
-    borderRadius: 12,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    fontSize: 18,
-    marginBottom: 8,
+    backgroundColor: '#F2F2F7',
+    borderRadius: 18,
+    paddingVertical: 18,
+    paddingHorizontal: 20,
+    fontSize: 20,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(0,0,0,0.06)',
   },
   ctaTxConfirm: {
     backgroundColor: colors.secondary,
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderRadius: 12,
+    paddingVertical: 16,
+    paddingHorizontal: 28,
+    borderRadius: 18,
+    shadowColor: colors.secondary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 4,
   },
-  ctaTxConfirmText: { color: colors.tertiary, fontSize: 16, fontWeight: 'bold' },
+  ctaTxConfirmText: { color: colors.tertiary, fontSize: 17, fontWeight: 'bold' },
 });

@@ -27,6 +27,11 @@ import { NotificationsScreen } from '../screens/NotificationsScreen';
 import { MobileMoneyListScreen } from '../screens/MobileMoneyListScreen';
 import { BankAccountsListScreen } from '../screens/BankAccountsListScreen';
 import { AddBankAccountScreen } from '../screens/AddBankAccountScreen';
+import { PayScreen } from '../screens/PayScreen';
+import { ReceiveScreen } from '../screens/ReceiveScreen';
+import { ScanQRScreen } from '../screens/ScanQRScreen';
+import { ContactTransactionsScreen } from '../screens/ContactTransactionsScreen';
+import { TransactionHistoryScreen } from '../screens/TransactionHistoryScreen';
 import { colors } from '../constants/theme';
 
 const Stack = createNativeStackNavigator();
@@ -76,6 +81,11 @@ export function RootNavigator() {
             <Stack.Screen name="MobileMoneyList" component={MobileMoneyListScreen} />
             <Stack.Screen name="BankAccountsList" component={BankAccountsListScreen} />
             <Stack.Screen name="AddBankAccount" component={AddBankAccountScreen} />
+            <Stack.Screen name="Pay" component={PayScreen} />
+            <Stack.Screen name="Receive" component={ReceiveScreen} />
+            <Stack.Screen name="ScanQR" component={ScanQRScreen} />
+            <Stack.Screen name="ContactTransactions" component={ContactTransactionsScreen} />
+            <Stack.Screen name="TransactionHistory" component={TransactionHistoryScreen} />
           </>
         ) : (
           <>

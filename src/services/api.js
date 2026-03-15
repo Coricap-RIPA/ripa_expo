@@ -1,9 +1,9 @@
 /**
  * Client API RIPA – communication avec le backend (contrôleur Apiapp)
- * Base URL à adapter selon l'environnement (localhost, IP du Mac, ou URL de prod).
+ * Base URL : adapter selon l'environnement (Expo / émulateur / device).
+ * En prod : utiliser une variable d'environnement (ex. EXPO_PUBLIC_API_URL).
  */
-const API_BASE_URL = 'http://192.168.1.156/ripa/index.php/api/app';
-
+const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://192.168.48.151/ripa/index.php/api/app';
 /**
  * Effectue une requête vers l'API RIPA.
  * @param {string} endpoint - Ex: '/register', '/verify-otp', '/login'
@@ -27,14 +27,49 @@ export async function apiRequest(endpoint, options = {}) {
   }
 
   const response = await fetch(url, config);
-  const data = await response.json().catch(() => ({}));
+  const raw = await response.text();
 
-  if (!response.ok) {
-    const message = data.message || `Erreur ${response.status}`;
-    const err = new Error(message);
+  let data = {};
+  try {
+    const trimmed = raw.replace(/^\s+|\s+$/g, '').replace(/^\uFEFF/, '');
+    if (trimmed.length) data = JSON.parse(trimmed);
+  } catch (_) {
+    if (!response.ok) {
+      const err = new Error(raw.slice(0, 100) || `Erreur ${response.status}`);
+      err.status = response.status;
+      err.raw = raw;
+      throw err;
+    }
+    const err = new Error('Réponse serveur invalide (pas du JSON). Vérifiez l\'URL de l\'API et les logs serveur.');
     err.status = response.status;
+    err.raw = raw;
     throw err;
   }
+
+  if (!response.ok) {
+    const message = data.message || data.error || `Erreur ${response.status}`;
+    const err = new Error(message);
+    err.status = response.status;
+    err.errors = data.errors;
+    err.raw = raw;
+    throw err;
+  }
+
+  if (response.ok && data && typeof data.success === 'boolean' && !data.success) {
+    const err = new Error(data.message || 'Erreur retournée par le serveur');
+    err.status = response.status;
+    err.errors = data.errors;
+    err.raw = raw;
+    throw err;
+  }
+
+  if (response.ok && (response.status === 200 || response.status === 201) && (!data || !data.data) && endpoint.includes('register')) {
+    const err = new Error('Inscription : le serveur a répondu mais sans données. Vérifiez l\'URL de l\'API (EXPO_PUBLIC_API_URL) et qu\'aucune erreur PHP ne s\'affiche avant le JSON.');
+    err.status = response.status;
+    err.raw = raw;
+    throw err;
+  }
+
   return data;
 }
 
@@ -162,4 +197,51 @@ export function markNotificationsRead(token, body) {
 /** Transactions récentes (paiements, réceptions, transferts, recharge/décharge carte). limit optionnel (défaut 20). */
 export function getRecentTransactions(token, limit = 20) {
   return apiRequest(`/transactions/recent?limit=${limit}`, { method: 'GET', token });
+}
+
+/** Contacts récents (20 max) — personnes avec qui l'utilisateur a eu des transactions C2C. */
+export function getRecentContacts(token, limit = 20) {
+  return apiRequest(`/transactions/recent-contacts?limit=${limit}`, { method: 'GET', token });
+}
+
+/** Transactions avec un contact donné (envoyées + reçues). */
+export function getTransactionsWithContact(token, contactId) {
+  return apiRequest(`/transactions/with-contact?contact_id=${encodeURIComponent(contactId)}`, { method: 'GET', token });
+}
+
+/** Historique global avec filtres : type (all|sent|received), date_from, date_to, limit, offset. */
+export function getTransactionsHistory(token, { type = 'all', date_from, date_to, limit = 50, offset = 0 } = {}) {
+  const params = new URLSearchParams({ type, limit: String(limit), offset: String(offset) });
+  if (date_from) params.set('date_from', date_from);
+  if (date_to) params.set('date_to', date_to);
+  return apiRequest(`/transactions/history?${params.toString()}`, { method: 'GET', token });
+}
+
+// ========== Paiement B2C (Scan & Pay, C2C) ==========
+
+/** Liste unifiée des comptes source pour "Payer avec" (cartes + MM + bancaires). */
+export function getPaymentSources(token) {
+  return apiRequest('/payment/sources', { method: 'GET', token });
+}
+
+/** Récupérer ou créer le token payee pour afficher le QR (ripa://p/{token}). */
+export function getPayeeToken(token) {
+  return apiRequest('/payee/token', { method: 'GET', token });
+}
+
+/** Lookup destinataire par token (QR) ou phone (contact) + type de réception. */
+export function payeeLookup(token, { token: payeeToken, phone, destination_type }) {
+  const body = { destination_type };
+  if (payeeToken) body.token = payeeToken;
+  else if (phone) body.phone = phone;
+  return apiRequest('/payee/lookup', { method: 'POST', body, token });
+}
+
+/** Soumettre un paiement C2C. payee_token OU payee_phone, source_type, source_id, destination_type, amount, pin [, libelle]. */
+export function paymentSubmit(token, { source_type, source_id, payee_token, payee_phone, destination_type, amount, pin, libelle }) {
+  const body = { source_type, source_id, destination_type, amount, pin };
+  if (payee_token) body.payee_token = payee_token;
+  else if (payee_phone) body.payee_phone = payee_phone;
+  if (libelle) body.libelle = libelle;
+  return apiRequest('/payment/submit', { method: 'POST', body, token });
 }

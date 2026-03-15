@@ -19,12 +19,14 @@ import {
   Modal,
   Pressable,
   BackHandler,
+  AppState,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { colors } from '../constants/theme';
 import { logos } from '../constants/assets';
+import { isVirtualCardType } from '../utils/cardUtils';
 import { useApi } from '../context/ApiContext';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as api from '../services/api';
@@ -60,7 +62,7 @@ export function HomeScreen({ navigation }) {
   const { logout, token } = useApi();
   const [menuVisible, setMenuVisible] = useState(false);
   const [recentTransactions, setRecentTransactions] = useState([]);
-  const [recentContacts] = useState([]);
+  const [recentContacts, setRecentContacts] = useState([]);
   const [loadingPaymentMethods, setLoadingPaymentMethods] = useState(false);
   /** Cartes uniquement pour la bande moyens de paiement : { id, type, label, sub, last4, brand } */
   const [cards, setCards] = useState([]);
@@ -98,13 +100,14 @@ export function HomeScreen({ navigation }) {
     if (!token) return;
     setLoadingPaymentMethods(true);
     try {
-      const [accountsRes, bankRes, cardsRes, notifRes, kycRes, txRes] = await Promise.all([
+      const [accountsRes, bankRes, cardsRes, notifRes, kycRes, txRes, contactsRes] = await Promise.all([
         api.getAccounts(token),
         api.getBankAccounts(token),
         api.getCards(token),
         api.getNotifications(token, true),
         api.getKyc(token),
         api.getRecentTransactions(token, 20).catch(() => ({ data: { transactions: [] } })),
+        api.getRecentContacts(token, 20).catch(() => ({ data: { contacts: [] } })),
       ]);
       const accounts = accountsRes?.data?.accounts ?? [];
       setMobileMoneyCount(accounts.length);
@@ -120,7 +123,7 @@ export function HomeScreen({ navigation }) {
       }
       if (kycRes?.success && kycRes?.data?.statut) setKycStatus(kycRes.data.statut);
       const cardsList = (cardsRes?.data?.cards ?? []).map((c) => {
-        const isVirtual = (c.type || '').toLowerCase() === 'virtuelle' || (c.type || '').toLowerCase() === 'virtual';
+        const isVirtual = isVirtualCardType(c.type);
         return {
           id: String(c.id),
           type: isVirtual ? 'virtual_card' : 'physical_card',
@@ -135,10 +138,13 @@ export function HomeScreen({ navigation }) {
       setCards(cardsList);
       const txList = txRes?.data?.transactions ?? [];
       setRecentTransactions(Array.isArray(txList) ? txList : []);
+      const contactsList = contactsRes?.data?.contacts ?? [];
+      setRecentContacts(Array.isArray(contactsList) ? contactsList : []);
     } catch (_) {
       setCards([]);
       setMobileMoneyCount(0);
       setRecentTransactions([]);
+      setRecentContacts([]);
     } finally {
       setLoadingPaymentMethods(false);
     }
@@ -149,6 +155,13 @@ export function HomeScreen({ navigation }) {
       loadPaymentMethods();
     }, [loadPaymentMethods])
   );
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') loadPaymentMethods();
+    });
+    return () => sub.remove();
+  }, [loadPaymentMethods]);
 
   const hasVirtualCard = cards.some((c) => c.type === 'virtual_card');
   const hasPhysicalCard = cards.some((c) => c.type === 'physical_card');
@@ -370,9 +383,9 @@ export function HomeScreen({ navigation }) {
                   </LinearGradient>
                 </TouchableOpacity>
               ) : null}
-              {canAddCard ? (
+              {!primaryCard ? (
                 <TouchableOpacity
-                  style={[styles.dashboardAddCard, !primaryCard && styles.dashboardAddCardFull]}
+                  style={[styles.dashboardAddCard, styles.dashboardAddCardFull]}
                   onPress={onAddCardPress}
                   activeOpacity={0.9}
                 >
@@ -491,11 +504,19 @@ export function HomeScreen({ navigation }) {
             ) : (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.contactsScroll}>
                 {recentContacts.map((c) => (
-                  <TouchableOpacity key={c.id} style={styles.contactCard} activeOpacity={0.8}>
+                  <TouchableOpacity
+                    key={c.contact_id}
+                    style={styles.contactCard}
+                    activeOpacity={0.8}
+                    onPress={() => navigation.navigate('ContactTransactions', { contactId: c.contact_id, displayName: c.display_name || 'Contact' })}
+                  >
                     <View style={styles.contactAvatar}>
-                      <Text style={styles.contactAvatarText}>{(c.label || '?').charAt(0).toUpperCase()}</Text>
+                      <Text style={styles.contactAvatarText}>{(c.display_name || '?').charAt(0).toUpperCase()}</Text>
                     </View>
-                    <Text style={styles.contactLabel} numberOfLines={1}>{c.label || 'Contact'}</Text>
+                    <Text style={styles.contactLabel} numberOfLines={1}>{c.display_name || 'Contact'}</Text>
+                    <Text style={styles.contactSub}>
+                      {c.direction === 'sent' ? '-' : '+'}{typeof c.last_amount === 'number' ? c.last_amount.toFixed(0) : c.last_amount} $
+                    </Text>
                   </TouchableOpacity>
                 ))}
               </ScrollView>
@@ -507,6 +528,14 @@ export function HomeScreen({ navigation }) {
             <View style={styles.transactionsSectionHeader}>
               <FontAwesome5 name="exchange-alt" size={18} color={colors.primary} style={styles.transactionsSectionIcon} />
               <Text style={styles.transactionsSectionTitle}>Récentes transactions</Text>
+              <TouchableOpacity
+                style={styles.transactionsSectionLink}
+                onPress={() => navigation.navigate('TransactionHistory')}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Text style={styles.transactionsSectionLinkText}>Voir tout</Text>
+                <FontAwesome5 name="chevron-right" size={12} color={colors.primary} />
+              </TouchableOpacity>
             </View>
             {recentTransactions.length === 0 ? (
               <View style={styles.transactionsEmpty}>
@@ -567,7 +596,7 @@ export function HomeScreen({ navigation }) {
           <View style={styles.fabWrapper}>
             <TouchableOpacity
               style={styles.fab}
-              onPress={() => {}}
+              onPress={() => navigation.navigate('Pay')}
               activeOpacity={0.85}
             >
               <FontAwesome5 name="plus" size={22} color={colors.tertiary} />
@@ -575,7 +604,7 @@ export function HomeScreen({ navigation }) {
             <View style={styles.fabDivider} />
             <TouchableOpacity
               style={styles.fab}
-              onPress={() => {}}
+              onPress={() => navigation.navigate('Receive')}
               activeOpacity={0.85}
             >
               <FontAwesome5 name="qrcode" size={22} color={colors.tertiary} />
@@ -909,6 +938,7 @@ const styles = StyleSheet.create({
   },
   contactAvatarText: { color: colors.primary, fontSize: 20, fontWeight: 'bold' },
   contactLabel: { color: colors.fourth, fontSize: 12, fontWeight: '600' },
+  contactSub: { color: '#6B6B6B', fontSize: 11, marginTop: 2 },
   transactionsSection: {
     marginHorizontal: 14,
     marginTop: 16,
@@ -927,13 +957,16 @@ const styles = StyleSheet.create({
   transactionsSectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     marginBottom: 14,
     paddingBottom: 12,
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(0,0,0,0.06)',
   },
   transactionsSectionIcon: { marginRight: 10 },
-  transactionsSectionTitle: { color: colors.fourth, fontSize: 18, fontWeight: 'bold' },
+  transactionsSectionTitle: { color: colors.fourth, fontSize: 18, fontWeight: 'bold', flex: 1 },
+  transactionsSectionLink: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  transactionsSectionLinkText: { color: colors.primary, fontSize: 14, fontWeight: '600' },
   transactionsEmpty: {
     alignItems: 'center',
     paddingVertical: 24,
