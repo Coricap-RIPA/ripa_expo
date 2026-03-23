@@ -3,7 +3,56 @@
  * Base URL : adapter selon l'environnement (Expo / émulateur / device).
  * En prod : utiliser une variable d'environnement (ex. EXPO_PUBLIC_API_URL).
  */
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://192.168.48.151/ripa/index.php/api/app';
+const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://192.168.31.116/ripa/index.php/api/app';
+
+/** HTTP 429 — trop de requêtes (rate limit serveur) */
+export const HTTP_STATUS_TOO_MANY_REQUESTS = 429;
+
+/**
+ * Parse l'en-tête Retry-After (secondes ou date HTTP) → secondes d'attente suggérées.
+ * @param {string|null|undefined} headerVal
+ * @returns {number|null}
+ */
+export function parseRetryAfterSeconds(headerVal) {
+  if (headerVal == null || String(headerVal).trim() === '') return null;
+  const v = String(headerVal).trim();
+  if (/^\d+$/.test(v)) {
+    const n = parseInt(v, 10);
+    return Number.isFinite(n) && n >= 0 ? Math.min(n, 86400) : null;
+  }
+  const ms = Date.parse(v);
+  if (!Number.isNaN(ms)) {
+    const sec = Math.ceil((ms - Date.now()) / 1000);
+    return sec > 0 ? Math.min(sec, 86400) : 60;
+  }
+  return null;
+}
+
+function suffixRateLimitWait(seconds) {
+  if (seconds == null) return ' Patientez environ une minute avant de réessayer.';
+  if (seconds <= 0) return ' Réessayez dans quelques instants.';
+  if (seconds === 1) return ' Réessayez dans environ 1 seconde.';
+  if (seconds < 60) return ` Réessayez dans environ ${seconds} secondes.`;
+  const m = Math.ceil(seconds / 60);
+  return m === 1 ? ' Réessayez dans environ 1 minute.' : ` Réessayez dans environ ${m} minutes.`;
+}
+
+/**
+ * Indique si l'erreur vient d'un rate limit (429).
+ * @param {Error & { status?: number, isRateLimited?: boolean }} err
+ */
+export function isRateLimitError(err) {
+  return !!(err && (err.status === HTTP_STATUS_TOO_MANY_REQUESTS || err.isRateLimited === true));
+}
+
+/**
+ * Message utilisateur pour une erreur 429 (ou chaîne vide si ce n'est pas du rate limit).
+ */
+export function getRateLimitUserMessage(err) {
+  if (!isRateLimitError(err)) return '';
+  return err.message || 'Trop de requêtes. Veuillez patienter avant de réessayer.';
+}
+
 /**
  * Effectue une requête vers l'API RIPA.
  * @param {string} endpoint - Ex: '/register', '/verify-otp', '/login'
@@ -27,6 +76,7 @@ export async function apiRequest(endpoint, options = {}) {
   }
 
   const response = await fetch(url, config);
+  const retryAfterSeconds = parseRetryAfterSeconds(response.headers.get('Retry-After'));
   const raw = await response.text();
 
   let data = {};
@@ -38,6 +88,11 @@ export async function apiRequest(endpoint, options = {}) {
       const err = new Error(raw.slice(0, 100) || `Erreur ${response.status}`);
       err.status = response.status;
       err.raw = raw;
+      if (response.status === HTTP_STATUS_TOO_MANY_REQUESTS) {
+        err.isRateLimited = true;
+        err.retryAfterSeconds = retryAfterSeconds;
+        err.message = 'Trop de requêtes vers le serveur.' + suffixRateLimitWait(retryAfterSeconds);
+      }
       throw err;
     }
     const err = new Error('Réponse serveur invalide (pas du JSON). Vérifiez l\'URL de l\'API et les logs serveur.');
@@ -47,6 +102,17 @@ export async function apiRequest(endpoint, options = {}) {
   }
 
   if (!response.ok) {
+    if (response.status === HTTP_STATUS_TOO_MANY_REQUESTS) {
+      const base = data.message || data.error || 'Trop de requêtes vers le serveur.';
+      const message = base + suffixRateLimitWait(retryAfterSeconds);
+      const err = new Error(message);
+      err.status = HTTP_STATUS_TOO_MANY_REQUESTS;
+      err.isRateLimited = true;
+      err.retryAfterSeconds = retryAfterSeconds;
+      err.errors = data.errors;
+      err.raw = raw;
+      throw err;
+    }
     const message = data.message || data.error || `Erreur ${response.status}`;
     const err = new Error(message);
     err.status = response.status;
@@ -171,6 +237,21 @@ export function cardRecharge(token, cardId, accountId, amount, pin) {
 /** Retrait carte virtuelle vers Mobile Money — card_id, account_id, amount, pin (simulation Onafriq) */
 export function cardWithdraw(token, cardId, accountId, amount, pin) {
   return apiRequest('/cards/withdraw', { method: 'POST', body: { card_id: cardId, account_id: accountId, amount, pin }, token });
+}
+
+/** Profil utilisateur (nom, post_nom, préremplissage KYC, téléphone) — GET /api/app/profile */
+export function getProfile(token) {
+  return apiRequest('/profile', { method: 'GET', token });
+}
+
+/** Contexte QR Recevoir : token, destinations disponibles, implicite / préférence */
+export function getPayeeQrContext(token) {
+  return apiRequest('/payee/qr-context', { method: 'GET', token });
+}
+
+/** Enregistrer la préférence moyen de réception pour le QR (chiffré côté serveur) */
+export function savePayeeQrPreference(token, destination_type) {
+  return apiRequest('/payee/qr-preference', { method: 'POST', body: { destination_type }, token });
 }
 
 /** Récupérer le statut KYC (token requis) */

@@ -78,10 +78,7 @@ export function CardDetailScreen({ route, navigation }) {
     } catch (_) {}
   }, [cardId, token]);
 
-  useEffect(() => {
-    fetchBalance();
-  }, [fetchBalance]);
-
+  /** Solde carte virtuelle : un seul appel au focus (montage initial inclus) — évite le doublon avec un useEffect mount. */
   useFocusEffect(
     useCallback(() => {
       if (isVirtual) fetchBalance();

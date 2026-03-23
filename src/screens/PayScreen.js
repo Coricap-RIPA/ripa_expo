@@ -28,6 +28,7 @@ import * as Contacts from 'expo-contacts';
 import { colors } from '../constants/theme';
 import { useApi } from '../context/ApiContext';
 import * as api from '../services/api';
+import { parseRipaPayQr } from '../utils/ripaQr';
 
 const DEFAULT_COUNTRY_CODE = '+243';
 
@@ -93,41 +94,84 @@ export function PayScreen({ navigation, route }) {
         return name.includes(contactSearchQuery.trim().toLowerCase()) || (q.length > 0 && phone.includes(q));
       });
 
+  const applyLookupResult = useCallback(
+    (res) => {
+      if (res.success && res.data) {
+        setLookupResult(res.data);
+        if (res.data.found && res.data.has_requested_destination) {
+          setStep(4);
+          return;
+        }
+        if (res.data.found) {
+          setStep(3);
+          return;
+        }
+        setTimeout(() => {
+          Alert.alert(
+            'Destinataire non trouvé',
+            (res.data.message || 'Destinataire non trouvé ou token expiré.') + ' Vous pouvez rescanner un autre QR ou saisir le token à la main.',
+            [{ text: 'OK' }, { text: 'Rescanner', onPress: () => navigation.navigate('ScanQR') }]
+          );
+        }, 300);
+      } else {
+        setLookupResult({ found: false, message: res.message || 'Erreur de vérification.' });
+        setTimeout(
+          () => Alert.alert('Erreur', res.message || 'Erreur de vérification.', [{ text: 'OK' }, { text: 'Rescanner', onPress: () => navigation.navigate('ScanQR') }]),
+          300
+        );
+      }
+    },
+    [navigation]
+  );
+
   useFocusEffect(
     useCallback(() => {
-      const scanned = route.params?.scannedPayeeToken;
-      if (!scanned || !token) return;
+      const uri = route.params?.scannedPayeeUri;
+      const legacy = route.params?.scannedPayeeToken;
+      if (!token) return;
+
+      if (uri) {
+        navigation.setParams({ scannedPayeeUri: undefined });
+        const { token: payToken, destination_type: destFromQr } = parseRipaPayQr(uri);
+        if (!payToken || payToken.length < 10) {
+          setTimeout(() => Alert.alert('QR invalide', 'Ce QR RIPA est invalide ou incomplet.'), 300);
+          return;
+        }
+        setPayeeToken(payToken);
+        setRecipientMode('qr');
+        setLookupResult(null);
+        setLookupLoading(true);
+        const destType = destFromQr || destinationType || 'mobile_money';
+        setDestinationType(destType);
+        api
+          .payeeLookup(token, { token: payToken, destination_type: destType })
+          .then((res) => applyLookupResult(res))
+          .catch((e) => {
+            setLookupResult({ found: false, message: e.message || 'Erreur réseau.' });
+            setTimeout(
+              () =>
+                Alert.alert('Erreur', e.message || 'Erreur réseau.', [
+                  { text: 'OK' },
+                  { text: 'Rescanner', onPress: () => navigation.navigate('ScanQR') },
+                ]),
+              300
+            );
+          })
+          .finally(() => setLookupLoading(false));
+        return;
+      }
+
+      if (!legacy) return;
       navigation.setParams({ scannedPayeeToken: undefined });
-      setPayeeToken(scanned);
+      setPayeeToken(legacy);
       setRecipientMode('qr');
       setLookupResult(null);
       setLookupLoading(true);
       const destType = destinationType || 'mobile_money';
       if (!destinationType) setDestinationType(destType);
       api
-        .payeeLookup(token, { token: scanned, destination_type: destType })
-        .then((res) => {
-          if (res.success && res.data) {
-            setLookupResult(res.data);
-            if (res.data.found) {
-              setStep(3);
-            } else {
-              setTimeout(() => {
-                Alert.alert(
-                  'Destinataire non trouvé',
-                  (res.data.message || 'Destinataire non trouvé ou token expiré.') + ' Vous pouvez rescanner un autre QR ou saisir le token à la main.',
-                  [
-                    { text: 'OK' },
-                    { text: 'Rescanner', onPress: () => navigation.navigate('ScanQR') },
-                  ]
-                );
-              }, 300);
-            }
-          } else {
-            setLookupResult({ found: false, message: res.message || 'Erreur de vérification.' });
-            setTimeout(() => Alert.alert('Erreur', res.message || 'Erreur de vérification.', [{ text: 'OK' }, { text: 'Rescanner', onPress: () => navigation.navigate('ScanQR') }]), 300);
-          }
-        })
+        .payeeLookup(token, { token: legacy, destination_type: destType })
+        .then((res) => applyLookupResult(res))
         .catch((e) => {
           setLookupResult({ found: false, message: e.message || 'Erreur réseau.' });
           setTimeout(
@@ -140,7 +184,7 @@ export function PayScreen({ navigation, route }) {
           );
         })
         .finally(() => setLookupLoading(false));
-    }, [route.params?.scannedPayeeToken, token, destinationType, navigation])
+    }, [route.params?.scannedPayeeUri, route.params?.scannedPayeeToken, token, destinationType, navigation, applyLookupResult])
   );
   const pinOk = pin.length === 5 && /^[0-9]+$/.test(pin);
 
@@ -160,6 +204,14 @@ export function PayScreen({ navigation, route }) {
   useEffect(() => {
     loadSources();
   }, [loadSources]);
+
+  /** Une seule source → sauter l’étape 1 */
+  useEffect(() => {
+    if (loadingSources || sources.length !== 1) return;
+    if (step !== 1) return;
+    setSelectedSource(sources[0]);
+    setStep(2);
+  }, [loadingSources, sources, step]);
 
   // Animation modale succès paiement (scale + opacity)
   useEffect(() => {
@@ -358,7 +410,10 @@ export function PayScreen({ navigation, route }) {
           <TouchableOpacity
             key={`${src.source_type}-${src.id}`}
             style={[styles.cardOption, selectedSource?.id === src.id && selectedSource?.source_type === src.source_type && styles.cardOptionSelected]}
-            onPress={() => setSelectedSource(src)}
+            onPress={() => {
+              setSelectedSource(src);
+              setStep(2);
+            }}
             activeOpacity={0.8}
           >
             <View style={styles.cardOptionLeft}>
@@ -382,13 +437,31 @@ export function PayScreen({ navigation, route }) {
   const renderStep2 = () => (
     <View style={styles.stepContent}>
       <Text style={styles.stepTitle}>Le destinataire recevra sur</Text>
+      <TouchableOpacity
+        style={styles.scanQrStep2Btn}
+        onPress={() => navigation.navigate('ScanQR')}
+        activeOpacity={0.85}
+      >
+        <LinearGradient colors={[colors.secondary, '#7c6cf5']} style={styles.scanQrStep2Gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}>
+          <FontAwesome5 name="qrcode" size={22} color="#fff" style={styles.scanQrStep2Icon} />
+          <View style={styles.scanQrStep2TextWrap}>
+            <Text style={styles.scanQrStep2Title}>Scanner un code QR</Text>
+            <Text style={styles.scanQrStep2Sub}>Destinataire et moyen de réception inclus dans le QR</Text>
+          </View>
+          <FontAwesome5 name="chevron-right" size={16} color="rgba(255,255,255,0.9)" />
+        </LinearGradient>
+      </TouchableOpacity>
+      <Text style={styles.step2Or}>ou choisir un moyen</Text>
       {['carte_virtuelle', 'mobile_money', 'compte_bancaire'].map((type) => {
         const info = DESTINATION_LABELS[type];
         return (
           <TouchableOpacity
             key={type}
             style={[styles.cardOption, destinationType === type && styles.cardOptionSelected]}
-            onPress={() => setDestinationType(type)}
+            onPress={() => {
+              setDestinationType(type);
+              setStep(3);
+            }}
             activeOpacity={0.8}
           >
             <View style={styles.cardOptionLeft}>
@@ -649,6 +722,18 @@ export function PayScreen({ navigation, route }) {
   };
 
   const goBack = () => {
+    if (step === 1) {
+      navigation.goBack();
+      return;
+    }
+    if (step === 2) {
+      if (sources.length === 1) {
+        navigation.goBack();
+      } else {
+        setStep(1);
+      }
+      return;
+    }
     if (step > 1) setStep(step - 1);
     else navigation.goBack();
   };
@@ -674,17 +759,19 @@ export function PayScreen({ navigation, route }) {
               <TouchableOpacity style={styles.secondaryBtn} onPress={goBack} activeOpacity={0.8}>
                 <Text style={styles.secondaryBtnText}>{step === 1 ? 'Annuler' : 'Retour'}</Text>
               </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.nextBtnWrap, !canGoNext() && styles.primaryBtnDisabled]}
-                onPress={goNext}
-                disabled={!canGoNext()}
-                activeOpacity={0.9}
-              >
-                <LinearGradient colors={[colors.secondary, '#7c6cf5']} style={styles.nextBtnGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}>
-                  <Text style={styles.nextBtnText}>Suivant</Text>
-                  <FontAwesome5 name="arrow-right" size={16} color="#fff" style={styles.nextBtnIcon} />
-                </LinearGradient>
-              </TouchableOpacity>
+              {(step === 3 || step === 4) && (
+                <TouchableOpacity
+                  style={[styles.nextBtnWrap, !canGoNext() && styles.primaryBtnDisabled]}
+                  onPress={goNext}
+                  disabled={!canGoNext()}
+                  activeOpacity={0.9}
+                >
+                  <LinearGradient colors={[colors.secondary, '#7c6cf5']} style={styles.nextBtnGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}>
+                    <Text style={styles.nextBtnText}>Suivant</Text>
+                    <FontAwesome5 name="arrow-right" size={16} color="#fff" style={styles.nextBtnIcon} />
+                  </LinearGradient>
+                </TouchableOpacity>
+              )}
             </View>
           )}
         </KeyboardAvoidingView>
@@ -989,6 +1076,25 @@ const styles = StyleSheet.create({
   recapLabel: { color: '#6B6B6B', fontSize: 14 },
   recapValue: { color: colors.fourth, fontSize: 15, fontWeight: '600' },
   recapAmount: { color: colors.primary, fontSize: 22, fontWeight: 'bold' },
+  scanQrStep2Btn: { marginBottom: 16, borderRadius: 16, overflow: 'hidden' },
+  scanQrStep2Gradient: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 16,
+    paddingHorizontal: 18,
+    borderRadius: 16,
+  },
+  scanQrStep2Icon: { marginRight: 14 },
+  scanQrStep2TextWrap: { flex: 1 },
+  scanQrStep2Title: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
+  scanQrStep2Sub: { color: 'rgba(255,255,255,0.88)', fontSize: 12, marginTop: 4 },
+  step2Or: {
+    textAlign: 'center',
+    color: '#6B6B6B',
+    fontSize: 13,
+    fontWeight: '600',
+    marginBottom: 12,
+  },
   footerBtns: {
     flexDirection: 'row',
     justifyContent: 'space-between',

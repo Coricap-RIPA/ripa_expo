@@ -67,7 +67,6 @@ export function ApiProvider({ children }) {
     async function init() {
       try {
         const savedToken = await storage.getToken();
-        console.log('[RIPA JWT] Init démarrage — token présent:', !!savedToken, savedToken ? `longueur ${savedToken.length}` : '');
         if (!savedToken) {
           if (!cancelled) {
             setToken(null);
@@ -76,16 +75,13 @@ export function ApiProvider({ children }) {
           }
           return;
         }
-        console.log('[RIPA JWT] Appel verifyToken...');
         const res = await api.verifyToken(savedToken);
         if (cancelled) return;
         if (res.success && res.data?.user) {
-          console.log('[RIPA JWT] verifyToken OK → UnlockScreen (PIN requis)');
           setToken(savedToken);
           setUser(res.data.user);
           setNeedsPinUnlock(true);
         } else {
-          console.log('[RIPA JWT] verifyToken réponse invalide (pas de user) → suppression token → Welcome');
           await storage.removeToken();
           setToken(null);
           setUser(null);
@@ -95,7 +91,6 @@ export function ApiProvider({ children }) {
         if (cancelled) return;
         const status = e.status;
         const isAuthError = status === 401 || status === 404;
-        console.log('[RIPA JWT] verifyToken erreur:', e?.message, 'status:', status, '→', isAuthError ? 'suppression token' : 'garder token, UnlockScreen');
         if (isAuthError) {
           await storage.removeToken();
           setToken(null);

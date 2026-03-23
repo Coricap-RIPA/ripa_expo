@@ -1,7 +1,7 @@
 /**
  * Écran KYC : voir le statut ou compléter le formulaire
  * Si validé : infos en lecture + date prochaine KYC + réclamation (WhatsApp)
- * Sinon : bouton pour faire le KYC (formulaire à venir en étapes avec caméra)
+ * Sinon : bouton pour faire le KYC (formulaire 3 étapes : identité & adresse, photos, envoi)
  */
 import React, { useState, useEffect } from 'react';
 import {
@@ -36,7 +36,10 @@ export function KycScreen({ navigation }) {
     async function load() {
       const t = token || (await storage.getToken());
       if (!t) {
-        if (!cancelled) setKyc(null);
+        if (!cancelled) {
+          setKyc(null);
+          setLoading(false);
+        }
         return;
       }
       try {

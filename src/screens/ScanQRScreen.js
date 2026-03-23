@@ -3,13 +3,11 @@
  * Ouvre la caméra, scanne un QR, extrait le token et retourne au flux Payer.
  */
 import React, { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, StatusBar, Alert } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, StatusBar } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { colors } from '../constants/theme';
-
-const RIPA_QR_PREFIX = 'ripa://p/';
 
 export function ScanQRScreen({ navigation }) {
   const [permission, requestPermission] = useCameraPermissions();
@@ -24,13 +22,10 @@ export function ScanQRScreen({ navigation }) {
   const handleBarCodeScanned = ({ type, data }) => {
     if (scanned) return;
     const raw = (data || '').trim();
-    let token = raw;
-    if (raw.startsWith(RIPA_QR_PREFIX)) {
-      token = raw.slice(RIPA_QR_PREFIX.length);
-    }
-    if (token.length < 10) return;
+    if (raw.length < 12) return;
     setScanned(true);
-    navigation.navigate('Pay', { scannedPayeeToken: token });
+    /** URI complète (token + ?d=...) pour que le paiement récupère destinataire + moyen de réception */
+    navigation.navigate('Pay', { scannedPayeeUri: raw });
   };
 
   if (!permission) {
