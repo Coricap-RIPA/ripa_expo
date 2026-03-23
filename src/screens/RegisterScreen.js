@@ -21,7 +21,9 @@ import {
   ActivityIndicator,
   Modal,
   Pressable,
+  Keyboard,
 } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { colors } from '../constants/theme';
 import * as api from '../services/api';
@@ -31,6 +33,7 @@ const ICON_SIZE = 20;
 const ICON_SIZE_TITLE = 22;
 
 export function RegisterScreen({ navigation }) {
+  const insets = useSafeAreaInsets();
   const [step, setStep] = useState(1);
   const [nom, setNom] = useState('');
   const [postNom, setPostNom] = useState('');
@@ -86,14 +89,18 @@ export function RegisterScreen({ navigation }) {
         tel: telClean,
         pin,
       });
-      if (res.success && res.data?.user) {
+      if (res && res.success && res.data?.user?.id) {
         setPendingUser(res.data.user);
         navigation.replace('OTP', { userId: res.data.user.id, otpCode: res.data.otp_code });
       } else {
-        showError(res.message || 'Erreur lors de l\'inscription.');
+        const msg = (res && res.message) || 'Erreur lors de l\'inscription.';
+        const detail = res && (res.data?.message || (res.errors && (Array.isArray(res.errors) ? res.errors.join('. ') : String(res.errors))));
+        const hint = (!res || !res.data?.user) ? ' (Réponse serveur incomplète — vérifiez l\'URL de l\'API.)' : '';
+        showError(detail ? `${msg} — ${detail}` : msg + hint);
       }
     } catch (e) {
-      showError(e.message || 'Erreur réseau. Vérifiez votre connexion.');
+      const status = e.status ? ` (${e.status})` : '';
+      showError(e.message ? `${e.message}${status}` : `Erreur réseau${status}. Vérifiez votre connexion.`);
     } finally {
       setLoading(false);
     }
@@ -101,13 +108,20 @@ export function RegisterScreen({ navigation }) {
 
   const closeModal = () => setErrorModal((prev) => ({ ...prev, visible: false }));
 
+  const keyboardVerticalOffset = Platform.OS === 'ios' ? insets.top + 56 : 0;
+
   return (
     <>
-      <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        <KeyboardAvoidingView
+          style={styles.container}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          keyboardVerticalOffset={keyboardVerticalOffset}
+        >
         {/* Barre supérieure : uniquement bouton Retour à l’étape 2 */}
         <View style={styles.header}>
           {step === 2 ? (
-            <TouchableOpacity style={styles.backBtn} onPress={() => setStep(1)} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+            <TouchableOpacity style={styles.backBtn} onPress={() => { Keyboard.dismiss(); setStep(1); }} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
               <FontAwesome5 name="arrow-left" size={ICON_SIZE} color={colors.secondary} style={styles.backBtnIcon} />
               <Text style={styles.backBtnText}>Retour</Text>
             </TouchableOpacity>
@@ -117,11 +131,13 @@ export function RegisterScreen({ navigation }) {
           <View style={styles.backBtnPlaceholder} />
         </View>
 
-        <ScrollView
-          contentContainerStyle={styles.scroll}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
+          <ScrollView
+            contentContainerStyle={[styles.scroll, { paddingBottom: 120 }]}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            showsVerticalScrollIndicator={false}
+            bounces={true}
+          >
           {/* Titre avec icône */}
           <View style={styles.titleRow}>
             <FontAwesome5
@@ -281,8 +297,9 @@ export function RegisterScreen({ navigation }) {
             <View style={[styles.dot, step === 1 && styles.dotActive]} />
             <View style={[styles.dot, step === 2 && styles.dotActive]} />
           </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
 
       <Modal visible={errorModal.visible} transparent animationType="fade">
         <Pressable style={styles.modalOverlay} onPress={closeModal}>
@@ -300,6 +317,7 @@ export function RegisterScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: colors.primary },
   container: {
     flex: 1,
     backgroundColor: colors.primary,
@@ -309,7 +327,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 20,
-    paddingTop: 56,
+    paddingTop: 12,
     paddingBottom: 16,
   },
   backBtn: {
@@ -330,8 +348,9 @@ const styles = StyleSheet.create({
     width: 80,
   },
   scroll: {
+    flexGrow: 1,
     paddingHorizontal: 24,
-    paddingBottom: 40,
+    paddingTop: 8,
   },
   titleRow: {
     flexDirection: 'row',
